@@ -42,3 +42,10 @@ Production work includes staff order intake, server-side stock and price validat
 The white, evergreen, mint and yellow design uses category discovery, food-led menu rows, product sheets and editable selections. Reference research included Glovo's modular discovery update at https://about.glovoapp.com/press/glovo-redesigns-app-for-personalized-experience/ and Swoop's browsing, checkout and delivery flows at https://swoop.com.ng/ alongside the supplied screenshots.
 
 Start the browser test server with `npx expo start --web --port 8096`, then run `npm run test:demo`. This checks search, unavailable items, basket edits, address restrictions, duplicate submission, the demo total, saved receipts, delivery timing and reset. Run `npx expo lint` and `node tests/source-size.cjs` as well. Every application source and test file is capped at 200 lines. Generated dependency lockfiles and build artifacts are excluded from this source-code limit.
+
+## Connected customer app
+
+Copy .env.example to .env and set the shared Supabase URL and public anonymous key. With configured credentials, the root screen uses Supabase authentication. The sample shop is available through Explore demo shop or EXPO_PUBLIC_DEMO_MODE=true. Native sessions use SecureStore. Backend schema and setup belong to the separate delivery-admin repository.
+
+The customer app uses the delivery-customer Expo slug and com.adesmith.delivery.customer identifiers. Link this folder to its own Expo project using npx eas-cli@latest init before cloud builds. Development, preview and production profiles are in eas.json. Set a real Expo project ID before push-token registration. Provider secrets belong to backend functions.
+

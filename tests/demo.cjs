@@ -18,7 +18,7 @@ const { chromium, expect } = require("@playwright/test");
     if (message.type() === "error") console.log("Browser", message.text());
   });
   await page.clock.install();
-  await page.goto("http://localhost:8096");
+  await page.goto("http://localhost:8096/?preview=demo");
   await expect(visibleText("What are you craving?")).toBeVisible({
     timeout: 60000,
   });

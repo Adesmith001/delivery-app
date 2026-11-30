@@ -11,5 +11,5 @@ function inspect(directory) {
     }
   }
 }
-for (const directory of ['lib', 'components', 'screens', 'src', 'tests']) inspect(directory);
+for (const directory of ['lib', 'live', 'components', 'screens', 'src', 'tests']) inspect(directory);
 console.log('Every application source and test file has at most 200 lines.');
