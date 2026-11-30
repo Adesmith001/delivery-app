@@ -1,0 +1,23 @@
+name: Customer checks
+on: [push, pull_request]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: node tests/source-size.cjs
+      - run: npx playwright install --with-deps chromium
+      - run: npx expo export --platform web
+      - name: Browser shopping flow
+        run: |
+          npx expo start --web --port 8096 > /tmp/expo.log 2>&1 &
+          for i in $(seq 1 90); do curl -sf http://localhost:8096 >/dev/null && break; sleep 2; done
+          npm run test:demo
