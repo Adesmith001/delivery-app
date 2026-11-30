@@ -1,13 +1,14 @@
 {
   "expo": {
-    "name": "Store - demo",
-    "slug": "store-demo",
+    "name": "Store",
+    "slug": "delivery-customer",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.adesmith.delivery.customer"
     },
     "android": {
       "adaptiveIcon": {
@@ -16,12 +17,13 @@
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "com.adesmith.delivery.customer"
     },
     "web": {
       "favicon": "./assets/favicon.png"
     },
-    "scheme": "store-demo",
+    "scheme": "delivery-customer",
     "plugins": [
       "expo-router",
       "expo-font",
