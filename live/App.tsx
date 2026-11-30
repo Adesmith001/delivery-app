@@ -7,6 +7,7 @@ import { client, configured } from "./client";
 import { Auth } from "./Auth";
 import { Button } from "../components/ui";
 import { ui } from "../lib/theme";
+import { Storefront } from "./Storefront";
 
 export function LiveApp() {
   const [session, setSession] = useState<Session | null>(null);
@@ -24,6 +25,7 @@ export function LiveApp() {
     const { data } = client.auth.onAuthStateChange((_event, next) => { setSession(next); setReady(true); });
     return () => { mounted = false; data.subscription.unsubscribe(); };
   }, []);
+  if (ready && session) return <SafeAreaView style={ui.page}><Storefront key={session.user.id} userId={session.user.id} /></SafeAreaView>;
   return <SafeAreaView style={ui.page}>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1 }}>
       {!ready ? <ActivityIndicator accessibilityLabel="Loading your account" /> : !configured ?
@@ -31,11 +33,7 @@ export function LiveApp() {
           <Text style={ui.title}>Your neighbourhood, delivered.</Text>
           <Text style={ui.body}>The store connection is being set up. You can explore the sample shop while it is prepared.</Text>
           <Button label="Explore demo shop" onPress={() => router.push("/?preview=demo")} />
-        </View> : !session ? <Auth /> : <View style={ui.content}>
-          <Text style={ui.title}>Welcome to Store</Text>
-          <Text style={ui.body}>{session.user.email}</Text>
-          <Button label="Sign out" onPress={() => { void client?.auth.signOut(); }} />
-        </View>}
+        </View> : <Auth />}
       {!!error && <Text accessibilityRole="alert" style={ui.body}>{error}</Text>}
     </ScrollView>
   </SafeAreaView>;
