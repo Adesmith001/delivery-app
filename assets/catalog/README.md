@@ -1,0 +1,1 @@
+Catalog illustrations generated with OpenAI ImageGen for Store - demo. Fictional grocery packaging and sample serving photographs. Original contact sheet retained in the Codex generated_images library.

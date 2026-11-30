@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "e-commerce-store-app",
-    "slug": "e-commerce-store-app",
+    "name": "Store - demo",
+    "slug": "store-demo",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -20,6 +20,13 @@
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "scheme": "store-demo",
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      "expo-secure-store",
+      "expo-web-browser"
+    ]
   }
 }
