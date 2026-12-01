@@ -16,7 +16,7 @@ export function Auth() {
     try {
       if (!client) throw new Error("Store connection is unavailable.");
       const result = signup
-        ? await client.auth.signUp({ email: email.trim(), password })
+        ? await client.auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: "delivery-customer:///" } })
         : await client.auth.signInWithPassword({ email: email.trim(), password });
       if (result.error) throw result.error;
       if (signup && !result.data.session) setMessage("Check your email to confirm your account, then sign in.");
