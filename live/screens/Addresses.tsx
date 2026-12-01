@@ -32,7 +32,7 @@ export function Addresses({ store }: { store: CustomerStore }) {
       if (!client || !validPin) throw new Error("Confirm a valid delivery pin.");
       const payload = { name: form.name.trim(), phone: form.phone.trim(), address: form.address.trim(), lat, lng };
       const result = editing ? await client.from("addresses").update(payload).eq("id", editing) : await client.from("addresses").insert(payload);
-      if (result.error) throw result.error;
+      if (result.error) throw new Error(result.error.message);
       setForm(blank); setEditing(null);
       await store.refresh();
     } catch (error) { store.setError(error instanceof Error ? error.message : "Address could not be saved."); }
@@ -42,7 +42,7 @@ export function Addresses({ store }: { store: CustomerStore }) {
     setBusy(true);
     try {
       const result = await client!.from("addresses").delete().eq("id", id);
-      if (result.error) throw result.error;
+      if (result.error) throw new Error(result.error.message);
       setConfirmDelete(null);
       await store.refresh();
     } catch (error) { store.setError(error instanceof Error ? error.message : "Address could not be removed."); }

@@ -5,7 +5,7 @@ export interface BasketLine { product_id: string; quantity: number; modifier_ids
 export interface Address { id: string; customer_id: string; name: string; phone: string; address: string; lat: number; lng: number }
 export interface Product { id: string; category_id: string | null; department: 'restaurant'|'supermarket'; name: string; description: string; price_kobo: number; stock: number; active: boolean; image_url: string }
 export interface Quote { subtotal_kobo: number; fee_kobo: number; total_kobo: number; zone_id: string; lines: { product_id: string; name: string; quantity: number; unit_kobo: number; modifiers: unknown[] }[] }
-export interface Order { id: string; customer_id: string; rider_id: string|null; status: OrderStatus; payment_method: 'cash'|'bachs'; payment_status: string; subtotal_kobo: number; fee_kobo: number; total_kobo: number; address: Address; pin: string; cash_collected: boolean; cash_reconciled: boolean; exception_reason: string|null; created_at: string; updated_at: string }
+export interface Order { id: string; customer_id: string; rider_id: string|null; status: OrderStatus; payment_method: 'cash'|'bachs'; payment_status: string; subtotal_kobo: number; fee_kobo: number; total_kobo: number; address: Address; pin?: string; cash_collected: boolean; cash_reconciled: boolean; exception_reason: string|null; created_at: string; updated_at: string }
 export interface Offer { id: string; order_id: string; rider_id: string; status: 'pending'|'accepted'|'declined'|'expired'|'cancelled'; expires_at: string; created_at: string }
 export interface Location { rider_id: string; lat: number; lng: number; accuracy: number; recorded_at: string }
 export interface Tracking { order: Order; location: Location|null }

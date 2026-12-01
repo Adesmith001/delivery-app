@@ -3,7 +3,7 @@ const { spawn } = require('node:child_process');
 const { mkdir } = require('node:fs/promises');
 const assert = require('node:assert/strict');
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-const server = spawn(process.execPath, ['node_modules/expo/bin/cli', 'start', '--web', '--port', '8097'], {
+const server = spawn(process.execPath, ['node_modules/expo/bin/cli', 'start', '--web', '--port', '8097', '--max-workers', '2'], {
   env: { ...process.env, CI: '1', EXPO_PUBLIC_DEMO_MODE: 'false', EXPO_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321', EXPO_PUBLIC_SUPABASE_ANON_KEY: 'customer-browser-test' },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
@@ -21,7 +21,7 @@ server.stderr.on('data', chunk => { output += chunk; });
     assert.ok(ready, `Expo did not start\n${output}`);
     browser = await chromium.launch({ channel: 'chromium' });
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-    const errors = [], quoteRequests = [];
+    const errors = [], quoteRequests = [], placeRequests = [];
     page.on('pageerror', error => errors.push(error.message));
     const user = { id: '00000000-0000-4000-8000-000000000001', email: 'customer@example.com', aud: 'authenticated', role: 'authenticated', user_metadata: {}, created_at: new Date().toISOString() };
     const addresses = [
@@ -32,7 +32,7 @@ server.stderr.on('data', chunk => { output += chunk; });
       products: [{ id: 'meal-1', name: 'Jollof Rice', description: 'Freshly prepared rice', department: 'restaurant', category_id: 'rice', price_kobo: 550000, stock: 20, active: true, image_url: '' }],
       categories: [{ id: 'rice', name: 'Rice', department: 'restaurant', active: true }],
       modifiers: [{ id: 'plantain', product_id: 'meal-1', name: 'Extra plantain', price_kobo: 50000, active: true }],
-      addresses, orders: [],
+      addresses, orders: [], order_items: [],
     };
     let releaseQuote, delayNext = false;
     await page.route('http://127.0.0.1:54321/**', async route => {
@@ -45,11 +45,27 @@ server.stderr.on('data', chunk => { output += chunk; });
         if (delayNext) { delayNext = false; await new Promise(resolve => { releaseQuote = resolve; }); }
         const quantity = args.p_lines.reduce((sum, line) => sum + line.quantity, 0);
         const fee = args.p_address_id === 'work' ? 150000 : 120000;
-        data = { subtotal_kobo: quantity * 600000, fee_kobo: fee, total_kobo: quantity * 600000 + fee, zone_id: 'zone', lines: [] };
+        data = { subtotal_kobo: quantity * 600000, fee_kobo: fee, total_kobo: quantity * 600000 + fee, zone_id: 'zone', lines: [{ product_id:'meal-1', name:'Jollof Rice', quantity, unit_kobo:600000, modifiers:[] }] };
+      } else if(url.pathname.includes('/rest/v1/rpc/place_order')) {
+        const args=request.postDataJSON(); placeRequests.push(args);
+        let order=tables.orders.find(o=>o.request_id===args.p_request_id);
+        if(!order) {
+          order={id:`cash-order-00${tables.orders.length+1}`,request_id:args.p_request_id,customer_id:user.id,status:'placed',payment_method:'cash',payment_status:'pending',subtotal_kobo:1200000,fee_kobo:150000,total_kobo:1350000,address:addresses.find(a=>a.id===args.p_address_id),created_at:new Date().toISOString(),pin:'1234'};
+          tables.orders.push(order);
+          tables.order_items.push({id:`item-${tables.orders.length}`,order_id:order.id,name:'Jollof Rice',quantity:2,unit_kobo:600000});
+        }
+        if(placeRequests.length===1) {
+          await route.fulfill({status:500,contentType:'application/json',body:JSON.stringify({message:'Response lost after order creation'})});return;
+        }
+        data=order;
+      } else if(url.pathname.includes('/rest/v1/rpc/track_order')) {
+        data={order:tables.orders.find(o=>o.id===request.postDataJSON().p_order_id),location:null};
+      } else if(url.pathname.includes('/rest/v1/rpc/cancel_order')) {
+        tables.orders[0].status='cancelled'; data=tables.orders[0];
       } else if (url.pathname.includes('/rest/v1/')) {
         const table = url.pathname.split('/').at(-1);
         if (request.method() === 'POST') { tables[table].push({ ...request.postDataJSON(), id: 'saved-address' }); data = []; }
-        else data = tables[table] ?? [];
+        else data = (tables[table] ?? []).filter(row=>!url.searchParams.has('order_id')||`eq.${row.order_id}`===url.searchParams.get('order_id'));
       }
       await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(data) });
     });
@@ -87,9 +103,45 @@ server.stderr.on('data', chunk => { output += chunk; });
     await page.reload();
     await expect(page.getByRole('button', { name: 'Basket (2)', exact: true })).toBeVisible();
     await expect(page.getByText('Extra plantain', { exact: true })).toBeVisible();
+    await page.getByRole('radio',{name:/Work recipient/}).click();
+    await page.getByRole('button',{name:'Check delivery and total',exact:true}).click();
+    await page.getByRole('button',{name:'Continue to checkout',exact:true}).click();
+    const place=page.getByRole('button',{name:'Place cash order · ₦13,500',exact:true});
+    await place.evaluate(button=>{button.click();button.click();});
+    await expect(page.getByRole('alert')).toBeVisible();
+    await expect(place).toBeEnabled();
+    assert.equal(placeRequests.length,1,'Duplicate tap created another checkout request.');
+    await place.evaluate(button=>{button.click();button.click();});
+    await expect(page.getByText('Your orders',{exact:true})).toBeVisible();
+    await expect(page.getByText('Total ₦13,500',{exact:true})).toBeVisible();
+    await expect(page.getByText('Delivery PIN 1234',{exact:true})).toBeVisible();
+    await expect(page.getByText('2 × Jollof Rice · ₦12,000',{exact:true})).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    assert.equal(placeRequests.length,2);
+    assert.equal(placeRequests[0].p_request_id,placeRequests[1].p_request_id,'Lost response retry used another order request id.');
+    assert.equal(placeRequests[1].p_expected_total_kobo,1350000);
+    assert.equal(tables.orders.length,1);
+    await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('customer-cart-v1-00000000-0000-4000-8000-000000000001')).lines)).toEqual([]);
+    await page.getByRole('button',{name:'Cancel order',exact:true}).click();
+    await page.getByRole('button',{name:'Confirm cancellation',exact:true}).click();
+    await expect(page.getByText('cancelled',{exact:true})).toBeVisible();
+    await expect(page.getByText('Delivery PIN 1234',{exact:true})).toHaveCount(0);
+    await page.getByRole('button',{name:'Shop',exact:true}).click();
+    await page.getByRole('checkbox',{name:/Extra plantain/}).click();
+    await page.getByRole('button',{name:'Increase quantity',exact:true}).click();
+    await page.getByRole('button',{name:'Add to basket · ₦12,000',exact:true}).click();
+    await page.getByRole('button',{name:'Basket (2)',exact:true}).click();
+    await page.getByRole('radio',{name:/Work recipient/}).click();
+    await page.getByRole('button',{name:'Check delivery and total',exact:true}).click();
+    await page.getByRole('button',{name:'Continue to checkout',exact:true}).click();
+    await page.getByRole('button',{name:'Place cash order · ₦13,500',exact:true}).click();
+    await expect(page.getByText('Your orders',{exact:true})).toBeVisible();
+    assert.equal(placeRequests.length,3);
+    assert.notEqual(placeRequests[0].p_request_id,placeRequests[2].p_request_id,'Intentional identical reorder reused a completed request id.');
+    assert.equal(tables.orders.length,2);
     await mkdir('test-results', { recursive: true });
     await page.screenshot({ path: 'test-results/customer-live.png', fullPage: true });
     assert.deepEqual(errors, []);
-    console.log('Customer live sign-in, modifiers, saved address, basket persistence, current quote, and stale quote rejection passed with mocked transport.');
+    console.log('Customer live auth, modifiers, address, persistence, stale quote, duplicate tap, lost response retry, receipt/PIN, and cancellation passed with mocked transport.');
   } finally { await browser?.close(); server.kill(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
