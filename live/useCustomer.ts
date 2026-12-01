@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type SetStateAction } from "react";
+import * as Crypto from "expo-crypto";
 import { AppState } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { client } from "./client";
@@ -12,7 +13,8 @@ export function useCustomer(userId: string) {
   const [modifiers, setModifiers] = useState<Modifier[]>([]);
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
-  const [cart, setCart] = useState<BasketLine[]>([]);
+  const [basket, setBasket] = useState({ lines: [] as BasketLine[], revision: Crypto.randomUUID() });
+  const cart = basket.lines;
   const [cartReady, setCartReady] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -30,13 +32,13 @@ export function useCustomer(userId: string) {
         client.from("orders").select("*").eq("customer_id", userId).order("created_at", { ascending: false }),
       ]);
       const failed = results.find((result) => result.error);
-      if (failed?.error) throw failed.error;
+      if (failed?.error) throw new Error(failed.error.message);
       if (!mounted.current) return;
       setProducts(results[0].data as Product[]);
       setCategories(results[1].data as Category[]);
       setModifiers(results[2].data as Modifier[]);
       setAddresses(results[3].data as Address[]);
-      setOrders(results[4].data as Order[]);
+      setOrders(results[4].data as unknown as Order[]);
     } catch (error) {
       if (mounted.current) setError(error instanceof Error ? error.message : "Could not refresh the store. Please retry.");
     } finally { if (mounted.current) setLoading(false); }
@@ -47,10 +49,11 @@ export function useCustomer(userId: string) {
     AsyncStorage.getItem(key).then((raw) => {
       if (!mounted.current) return;
       const saved = raw ? JSON.parse(raw) : [];
-      if (!Array.isArray(saved) || saved.some((line) => typeof line.product_id !== "string" || !Number.isInteger(line.quantity) || line.quantity < 1 || line.quantity > 99)) {
+      const lines = Array.isArray(saved) ? saved : saved?.lines;
+      if (!Array.isArray(lines) || lines.some((line) => typeof line.product_id !== "string" || !Number.isInteger(line.quantity) || line.quantity < 1 || line.quantity > 99)) {
         throw new Error("Saved basket could not be opened.");
       }
-      setCart(saved);
+      setBasket({ lines, revision: typeof saved.revision === "string" ? saved.revision : Crypto.randomUUID() });
     }).catch(() => { if (mounted.current) setError("Saved basket could not be opened. Start a fresh basket."); })
       .finally(() => { if (mounted.current) setCartReady(true); });
     const timer = setInterval(() => { void refresh(); }, 15000);
@@ -67,9 +70,18 @@ export function useCustomer(userId: string) {
   }, [key, refresh, userId]);
   useEffect(() => {
     if (!cartReady) return;
-    writes.current = writes.current.catch(() => {}).then(() => AsyncStorage.setItem(key, JSON.stringify(cart)));
+    writes.current = writes.current.catch(() => {}).then(() => AsyncStorage.setItem(key, JSON.stringify(basket)));
     writes.current.catch(() => { if (mounted.current) setError("Basket could not be saved on this device. Please retry."); });
-  }, [cart, cartReady, key]);
+  }, [basket, cartReady, key]);
+  function setCart(next: SetStateAction<BasketLine[]>) {
+    setBasket((previous) => ({ lines: typeof next === "function" ? next(previous.lines) : next, revision: Crypto.randomUUID() }));
+  }
+  async function completeCheckout() {
+    const empty = { lines: [] as BasketLine[], revision: Crypto.randomUUID() };
+    writes.current = writes.current.catch(() => {}).then(() => AsyncStorage.setItem(key, JSON.stringify(empty)));
+    await writes.current;
+    setBasket(empty);
+  }
   function add(line: BasketLine) {
     setCart((previous) => {
       const match = previous.findIndex((item) => item.product_id === line.product_id &&
@@ -78,6 +90,7 @@ export function useCustomer(userId: string) {
         index === match ? { ...item, quantity: Math.min(99, item.quantity + line.quantity) } : item);
     });
   }
-  return { products, categories, modifiers, addresses, orders, cart, cartReady, setCart, add, error, setError, loading, refresh };
+  return { products, categories, modifiers, addresses, orders, cart, cartRevision: basket.revision, cartReady, setCart, add, error, setError, loading, refresh,
+    completeCheckout, flushCart: () => writes.current };
 }
 export type CustomerStore = ReturnType<typeof useCustomer>;
