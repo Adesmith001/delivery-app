@@ -21,7 +21,7 @@ server.stderr.on('data', chunk => { output += chunk; });
     assert.ok(ready, `Expo did not start\n${output}`);
     browser = await chromium.launch({ channel: 'chromium' });
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-    const errors = [], quoteRequests = [], placeRequests = [];
+    const errors = [], quoteRequests = [], placeRequests = [], checkoutRequests = [];
     page.on('pageerror', error => errors.push(error.message));
     const user = { id: '00000000-0000-4000-8000-000000000001', email: 'customer@example.com', aud: 'authenticated', role: 'authenticated', user_metadata: {}, created_at: new Date().toISOString() };
     const addresses = [
@@ -34,7 +34,8 @@ server.stderr.on('data', chunk => { output += chunk; });
       modifiers: [{ id: 'plantain', product_id: 'meal-1', name: 'Extra plantain', price_kobo: 50000, active: true }],
       addresses, orders: [], order_items: [],
     };
-    let releaseQuote, delayNext = false;
+    let releaseQuote, delayNext = false, checkoutUrl = 'https://example.invalid/fake-checkout';
+    await page.context().route('https://checkout.bachs.io/**', route => route.fulfill({status:200,contentType:'text/html',body:'<h1>Sandbox payment submitted</h1>'}));
     await page.route('http://127.0.0.1:54321/**', async route => {
       const request = route.request(), url = new URL(request.url());
       let data = {};
@@ -50,7 +51,7 @@ server.stderr.on('data', chunk => { output += chunk; });
         const args=request.postDataJSON(); placeRequests.push(args);
         let order=tables.orders.find(o=>o.request_id===args.p_request_id);
         if(!order) {
-          order={id:`cash-order-00${tables.orders.length+1}`,request_id:args.p_request_id,customer_id:user.id,status:'placed',payment_method:'cash',payment_status:'pending',subtotal_kobo:1200000,fee_kobo:150000,total_kobo:1350000,address:addresses.find(a=>a.id===args.p_address_id),created_at:new Date().toISOString(),pin:'1234'};
+          order={id:`cash-order-00${tables.orders.length+1}`,request_id:args.p_request_id,customer_id:user.id,status:args.p_payment_method==='bachs'?'awaiting_payment':'placed',payment_method:args.p_payment_method,payment_status:'pending',subtotal_kobo:1200000,fee_kobo:150000,total_kobo:1350000,address:addresses.find(a=>a.id===args.p_address_id),created_at:new Date().toISOString(),pin:'1234'};
           tables.orders.push(order);
           tables.order_items.push({id:`item-${tables.orders.length}`,order_id:order.id,name:'Jollof Rice',quantity:2,unit_kobo:600000});
         }
@@ -58,6 +59,8 @@ server.stderr.on('data', chunk => { output += chunk; });
           await route.fulfill({status:500,contentType:'application/json',body:JSON.stringify({message:'Response lost after order creation'})});return;
         }
         data=order;
+      } else if(url.pathname.includes('/functions/v1/bachs-checkout')) {
+        checkoutRequests.push(request.postDataJSON()); data={checkout_id:'checkout-test',checkout_url:checkoutUrl};
       } else if(url.pathname.includes('/rest/v1/rpc/track_order')) {
         data={order:tables.orders.find(o=>o.id===request.postDataJSON().p_order_id),location:null};
       } else if(url.pathname.includes('/rest/v1/rpc/cancel_order')) {
@@ -74,9 +77,13 @@ server.stderr.on('data', chunk => { output += chunk; });
     await page.getByLabel('Password', { exact: true }).fill('customer-password');
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await expect(page.getByText('What are you craving?', { exact: true })).toBeVisible({ timeout: 60000 });
+    await expect(page.getByRole('button', { name: 'Home', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Search', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Profile', exact: true })).toBeVisible();
+    await expect(page.getByText('Delivering to', { exact: false }).first()).toBeVisible();
     await page.getByRole('checkbox', { name: /Extra plantain/ }).click();
     await page.getByRole('button', { name: 'Add to basket · ₦6,000', exact: true }).click();
-    await page.getByRole('button', { name: 'Addresses', exact: true }).click();
+    await page.getByRole('button', { name: 'Choose delivery address', exact: true }).click();
     await page.getByLabel('name', { exact: true }).fill('Saved recipient');
     await page.getByLabel('phone', { exact: true }).fill('08012345678');
     await page.getByLabel('address', { exact: true }).fill('15 Admiralty Way, Lekki');
@@ -112,7 +119,9 @@ server.stderr.on('data', chunk => { output += chunk; });
     await expect(place).toBeEnabled();
     assert.equal(placeRequests.length,1,'Duplicate tap created another checkout request.');
     await place.evaluate(button=>{button.click();button.click();});
-    await expect(page.getByText('Your orders',{exact:true})).toBeVisible();
+    await expect(page.getByText('Orders',{exact:true}).first()).toBeVisible();
+    await expect(page.getByRole('button',{name:'My Cart',exact:true})).toBeVisible();
+    await expect(page.getByRole('button',{name:'Ongoing',exact:true})).toBeVisible();
     await expect(page.getByText('Total ₦13,500',{exact:true})).toBeVisible();
     await expect(page.getByText('Delivery PIN 1234',{exact:true})).toBeVisible();
     await expect(page.getByText('2 × Jollof Rice · ₦12,000',{exact:true})).toBeVisible();
@@ -126,7 +135,7 @@ server.stderr.on('data', chunk => { output += chunk; });
     await page.getByRole('button',{name:'Confirm cancellation',exact:true}).click();
     await expect(page.getByText('cancelled',{exact:true})).toBeVisible();
     await expect(page.getByText('Delivery PIN 1234',{exact:true})).toHaveCount(0);
-    await page.getByRole('button',{name:'Shop',exact:true}).click();
+    await page.getByRole('button',{name:'Search',exact:true}).click();
     await page.getByRole('checkbox',{name:/Extra plantain/}).click();
     await page.getByRole('button',{name:'Increase quantity',exact:true}).click();
     await page.getByRole('button',{name:'Add to basket · ₦12,000',exact:true}).click();
@@ -135,13 +144,43 @@ server.stderr.on('data', chunk => { output += chunk; });
     await page.getByRole('button',{name:'Check delivery and total',exact:true}).click();
     await page.getByRole('button',{name:'Continue to checkout',exact:true}).click();
     await page.getByRole('button',{name:'Place cash order · ₦13,500',exact:true}).click();
-    await expect(page.getByText('Your orders',{exact:true})).toBeVisible();
+    await expect(page.getByText('Orders',{exact:true}).first()).toBeVisible();
     assert.equal(placeRequests.length,3);
     assert.notEqual(placeRequests[0].p_request_id,placeRequests[2].p_request_id,'Intentional identical reorder reused a completed request id.');
     assert.equal(tables.orders.length,2);
+    await page.getByRole('button',{name:'Search',exact:true}).click();
+    await page.getByRole('checkbox',{name:/Extra plantain/}).click();
+    await page.getByRole('button',{name:'Increase quantity',exact:true}).click();
+    await page.getByRole('button',{name:'Add to basket · ₦12,000',exact:true}).click();
+    await page.getByRole('button',{name:'Basket (2)',exact:true}).click();
+    await page.getByRole('radio',{name:/Work recipient/}).click();
+    await page.getByRole('button',{name:'Check delivery and total',exact:true}).click();
+    await page.getByRole('button',{name:'Continue to checkout',exact:true}).click();
+    await page.getByRole('radio',{name:/Pay online with Bachs/}).click();
+    await expect(page.getByText('Delivery & Payment',{exact:true})).toBeVisible();
+    await page.getByRole('button',{name:'Make Payment · ₦13,500',exact:true}).click();
+    await expect(page.getByText('awaiting payment',{exact:true}).first()).toBeVisible();
+    assert.equal(placeRequests.at(-1).p_payment_method,'bachs');
+    assert.equal(placeRequests.at(-1).p_expected_total_kobo,1350000);
+    await page.getByRole('button',{name:'Pay securely with Bachs',exact:true}).click();
+    await expect(page.getByRole('alert')).toContainText('payment link could not be verified');
+    assert.equal(page.context().pages().length,1,'Unverified checkout URL opened a popup.');
+    checkoutUrl='https://checkout.bachs.io/c/browser-test';
+    const popupPromise=page.waitForEvent('popup');
+    await page.getByRole('button',{name:'Pay securely with Bachs',exact:true}).click();
+    const popup=await popupPromise;
+    await expect(popup.getByRole('heading',{name:'Sandbox payment submitted'})).toBeVisible();
+    await popup.close();
+    assert.equal(checkoutRequests.length,2);assert.equal(checkoutRequests[1].order_id,tables.orders[2].id);
+    await expect(page.getByText('awaiting payment',{exact:true}).first()).toBeVisible();
+    assert.equal(tables.orders[2].payment_status,'pending','Checkout redirect marked the order paid.');
+    tables.orders[2].status='placed'; tables.orders[2].payment_status='paid';
+    await page.reload();
+    await expect(page.getByText('Payment paid',{exact:true})).toBeVisible();
+    await expect(page.getByRole('button',{name:'Pay securely with Bachs',exact:true})).toHaveCount(0);
     await mkdir('test-results', { recursive: true });
     await page.screenshot({ path: 'test-results/customer-live.png', fullPage: true });
     assert.deepEqual(errors, []);
-    console.log('Customer live auth, modifiers, address, persistence, stale quote, duplicate tap, lost response retry, receipt/PIN, and cancellation passed with mocked transport.');
+    console.log('Customer live cash and Bachs checkout, trusted URL, webhook-authoritative payment, persistence, quote races, retry, reorder, receipt/PIN, and cancellation passed with mocked transport.');
   } finally { await browser?.close(); server.kill(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

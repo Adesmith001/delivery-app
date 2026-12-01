@@ -29,6 +29,17 @@
       "expo-font",
       "expo-secure-store",
       "expo-web-browser"
-    ]
+    ],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "1507c438-1d73-4f9d-b6c0-6e3adf6e966a"
+      }
+    },
+    "owner": "adesmith"
   }
 }
